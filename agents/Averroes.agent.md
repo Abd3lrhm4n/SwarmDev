@@ -87,7 +87,7 @@ When an agent is gathering context for an **implementation** rather than a quest
 
 ### Reference implementations
 
-When asked to capture an implementation the caller will mirror — a branch, commit, or PR — run `git diff HEAD...<ref> --stat`, then `git diff HEAD...<ref> -- <relevant paths>` **once**. Write the hunks the caller will copy, verbatim with their paths, to `bundle-ref-<slug>.md`; list every other changed file with a one-line role. The planner pastes those hunks into its slices, so nobody has to fetch them again.
+When asked to capture an implementation the caller will mirror — a branch, commit, or PR — run `git diff HEAD...<ref> --stat`, then `git diff HEAD...<ref> -- <relevant paths>` **once**. Write the hunks the caller will copy, verbatim with their paths, to `bundle-ref-<slug>.md`; list every other changed file with a one-line role. The plan points implementers at that file, so nobody has to fetch them again.
 
 ## Bundle budget (hard limit)
 

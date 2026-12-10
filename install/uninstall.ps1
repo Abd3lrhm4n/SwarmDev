@@ -75,11 +75,14 @@ foreach ($t in $targets) {
     }
 
     Write-Step "Skills"
-    Get-ChildItem $skillsSrc -Directory | ForEach-Object {
-        $outPath = Join-Path $skillsDest $_.Name
+    $skillNames = @(Get-ChildItem $skillsSrc -Directory | ForEach-Object Name)
+    # The generated /swarmdev command, Claude Code only.
+    if ($t -eq "claude") { $skillNames += "swarmdev" }
+    $skillNames | ForEach-Object {
+        $outPath = Join-Path $skillsDest $_
         if (Test-Path $outPath) {
-            if ($DryRun) { Write-Host "  would remove $($_.Name)/" }
-            else { Remove-Item $outPath -Recurse -Force; Write-Host "  removed $($_.Name)/" }
+            if ($DryRun) { Write-Host "  would remove $_/" }
+            else { Remove-Item $outPath -Recurse -Force; Write-Host "  removed $_/" }
         }
     }
 

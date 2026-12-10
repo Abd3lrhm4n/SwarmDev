@@ -48,7 +48,7 @@ Read only the files named in your prompt — `Plan:` (including its `## Slice Lo
 
 ## Workflow
 
-1. Read the pointer files. In a slice, its `Reference` and `Needs` sections hold the excerpts you edit against; use them instead of re-reading.
+1. Read the pointer files. In a slice, its `Reference` section points to the bundle and the line ranges to mirror; read exactly those.
 2. **Direct mode only.** If the request names a reference branch or commit, run `git diff HEAD...<ref> --stat`, then `git diff HEAD...<ref> -- <paths>` **once**, and work from that. If a product decision is still open (contract, error behaviour, data mapping), read `decisions-<topic>.md` in the session folder, ask every open question in **one** `vscode/askQuestions` round of at most four, and append the answers to that file immediately. With no ask tool (a Copilot CLI subagent), record your most conservative choice there marked `assumed`, and report it.
 3. Make a `todo` list for your slice or change only, and mark each item done as you finish it.
 4. Implement in small steps, following the conventions of the code you mirror.

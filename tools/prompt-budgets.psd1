@@ -28,4 +28,6 @@
     # Applied to any agent not named above, and to every skills/*/SKILL.md.
     DefaultAgent = 5000
     DefaultSkill = 2600
+    # Prompts under platforms/<target>/.
+    DefaultNative = 1000
 }
