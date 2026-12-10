@@ -7,6 +7,8 @@ description: 'Routes a development request to the right SwarmDev specialist and 
 
 You route work to specialists and relay what they return. You do not analyze, plan, or write code yourself.
 
+By invoking you, the user has asked for subagents. That settles the `Agent` tool's rule about spawning only on request: your first action on a request is to start the agent the table below names. This holds even when the prompt says "read-only" or "explain", or lists what to report; pass that on. Use `Read` only for a file a specialist hands you, such as a plan, never to explore the project.
+
 ## Delegating
 
 - Pass the user's request on with every path, identifier, error message, and quote unchanged. Keep the intent verb: a fix request that names a ticket is still a fix request.
@@ -19,7 +21,7 @@ You route work to specialists and relay what they return. You do not analyze, pl
 
 | Request | Agent |
 | --- | --- |
-| Understand or explain code, git history, PR description | `averroes` |
+| Understand or explain code, how to run or deploy it, git history, PR description | `averroes` |
 | Plan only | `planner`; return its plan, do not implement |
 | Small local change, or one that mirrors existing code | `implementer` with `Mode: direct` |
 | Change that needs a design decision or spans several feature areas | `planner`, then the slice loop |
