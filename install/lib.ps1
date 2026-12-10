@@ -35,7 +35,7 @@ function Get-SwarmDevTargetPaths {
 function Get-SwarmDevReloadHint([string]$Target) {
     switch ($Target) {
         "copilot" { return "Reload the VS Code window so Copilot picks up the new agents and skills." }
-        "claude"  { return "Restart Claude Code if ~/.claude/agents did not exist before this session." }
+        "claude"  { return "Use it: type /swarmdev <request> in Claude Code, or start with: claude --agent orchestrator. Restart any open session first." }
         "codex"   { return "Restart Codex so it picks up the new custom agents and skills." }
         default   { return "" }
     }
@@ -48,17 +48,19 @@ function Read-SwarmDevTargetMap([string]$Path) {
         $trimmed = $line.Trim()
         if (-not $trimmed -or $trimmed.StartsWith("#")) { continue }
         $c = $trimmed -split "\|"
-        if ($c.Count -lt 9) { throw "Malformed row in ${Path}: $line" }
+        if ($c.Count -lt 11) { throw "Malformed row in ${Path}: $line" }
         $rows += [pscustomobject]@{
             Agent        = $c[0].Trim()
             Tier         = $c[1].Trim()
             ClaudeName   = $c[2].Trim()
             ClaudeModel  = $c[3].Trim()
-            ClaudeTools  = $c[4].Trim()
-            CodexName    = $c[5].Trim()
-            CodexModel   = $c[6].Trim()
-            CodexEffort  = $c[7].Trim()
-            CodexSandbox = $c[8].Trim()
+            ClaudeEffort = $c[4].Trim()
+            ClaudeTools  = $c[5].Trim()
+            ClaudeExtra  = $c[6].Trim()
+            CodexName    = $c[7].Trim()
+            CodexModel   = $c[8].Trim()
+            CodexEffort  = $c[9].Trim()
+            CodexSandbox = $c[10].Trim()
         }
     }
     return $rows
@@ -172,28 +174,88 @@ function Convert-SwarmDevAgentNames {
     return $Text
 }
 
+# An agent's parts in the target's terms: platforms/<target>/<file> when it exists
+# (Native), else the canonical agent with the platform preamble in front of its body.
+function Get-SwarmDevPlatformParts {
+    param([string]$Path, [string]$Target)
+    $dir    = Join-Path (Join-Path (Split-Path -Parent (Split-Path -Parent $Path)) "platforms") $Target
+    $native = Join-Path $dir (Split-Path -Leaf $Path)
+    $isNative = Test-Path $native
+    $parts = Get-SwarmDevAgentParts $(if ($isNative) { $native } else { $Path })
+
+    $preamble = Join-Path $dir "_preamble.md"
+    if (-not $isNative -and (Test-Path $preamble)) {
+        $parts.Body = [System.IO.File]::ReadAllText($preamble).Trim() + "`n`n" + $parts.Body
+    }
+    $parts | Add-Member -NotePropertyName Native -NotePropertyValue $isNative
+    return $parts
+}
+
+# A model override replaces the effort too, so `inherit` can carry none.
 function ConvertTo-SwarmDevClaudeAgent {
-    param([object]$Parts, [object]$Row, [object[]]$Map, [string]$ModelOverride)
-    $body = Convert-SwarmDevAgentNames -Text $Parts.Body -Map $Map -Field "ClaudeName"
+    param([object]$Parts, [object]$Row, [object[]]$Map, [string]$ModelOverride, [string]$EffortOverride)
+    $body = if ($Parts.Native) { $Parts.Body } else { Convert-SwarmDevAgentNames -Text $Parts.Body -Map $Map -Field "ClaudeName" }
     $desc = if ($Parts.DescriptionRaw) { $Parts.DescriptionRaw } else { "'SwarmDev agent'" }
     $desc = Convert-SwarmDevAgentNames -Text $desc -Map $Map -Field "ClaudeName"
-    $model = if ($ModelOverride) { $ModelOverride } else { $Row.ClaudeModel }
-    $out = @"
----
-name: $($Row.ClaudeName)
-description: $desc
-tools: $($Row.ClaudeTools)
-model: $model
----
+    $model  = if ($ModelOverride) { $ModelOverride } else { $Row.ClaudeModel }
+    $effort = if ($ModelOverride) { $EffortOverride } else { $Row.ClaudeEffort }
 
-$body
-"@
+    $front = @("name: $($Row.ClaudeName)", "description: $desc")
+    if ($Row.ClaudeTools -ne "*") { $front += "tools: $($Row.ClaudeTools)" }
+    $front += "model: $model"
+    if ($effort) { $front += "effort: $effort" }
+    if ($Row.ClaudeExtra) { $front += @($Row.ClaudeExtra -split ";\s*") }
+
+    $out = "---`n" + ($front -join "`n") + "`n---`n`n" + $body
     return $out.Replace("`r`n", "`n").TrimEnd("`n") + "`n"
+}
+
+# The /swarmdev skill: the orchestrator prompt run by the main conversation, the
+# only place that can ask the user. It costs no tokens until it is typed.
+function ConvertTo-SwarmDevClaudeSkill([object]$Parts) {
+    $front = @(
+        "name: swarmdev"
+        "description: Route a request through the SwarmDev agents (plan, implement, test, review, document)."
+        "argument-hint: <request>"
+        "disable-model-invocation: true"
+    )
+    $out = "---`n" + ($front -join "`n") + "`n---`n`n" + $Parts.Body.TrimEnd() + "`n`n## Request`n`n" + '$ARGUMENTS'
+    return $out.Replace("`r`n", "`n") + "`n"
+}
+
+# With no explicit choice, ask only when a person is at the terminal.
+function Test-SwarmDevInteractive {
+    if ([Environment]::GetCommandLineArgs() -match "^-noni") { return $false }
+    return [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+}
+
+# Asks which tools to install for; returns target names.
+function Select-SwarmDevTargets {
+    $detected = @("copilot", "claude", "codex" | Where-Object { Test-Path (Join-Path $HOME ".$_") })
+    if ($detected.Count -eq 0) { $detected = @("copilot") }
+    $names = @{ "1" = "copilot"; "2" = "claude"; "3" = "codex"; "4" = "all"
+                "copilot" = "copilot"; "claude" = "claude"; "codex" = "codex"; "all" = "all" }
+
+    Write-Host ""
+    Write-Host "==> Which tool are you installing for?" -ForegroundColor Cyan
+    Write-Host "    1) copilot"
+    Write-Host "    2) claude"
+    Write-Host "    3) codex"
+    Write-Host "    4) all"
+    while ($true) {
+        $answer = (Read-Host "  Number or name, comma-separated for several [$($detected -join ',')]").Trim()
+        if (-not $answer) { return $detected }
+        $picked = @($answer -split "[,\s]+" | Where-Object { $_ })
+        if (@($picked | Where-Object { -not $names.ContainsKey($_) }).Count -eq 0) {
+            return @($picked | ForEach-Object { $names[$_] })
+        }
+        Write-Host "  Enter 1-4, or copilot, claude, codex, all." -ForegroundColor Yellow
+    }
 }
 
 function ConvertTo-SwarmDevCodexAgent {
     param([object]$Parts, [object]$Row, [object[]]$Map, [string]$ModelOverride, [string]$EffortOverride)
-    $body = Convert-SwarmDevAgentNames -Text $Parts.Body -Map $Map -Field "CodexName"
+    $body = if ($Parts.Native) { $Parts.Body } else { Convert-SwarmDevAgentNames -Text $Parts.Body -Map $Map -Field "CodexName" }
     if ($body.Contains("'''")) {
         throw "The body of agent '$($Parts.Name)' contains ''' which cannot be embedded in a TOML literal string."
     }
@@ -274,10 +336,16 @@ function Select-SwarmDevModels {
                        }
                    }
 
+        $effort = switch ($Target) {
+            "claude" { $row.ClaudeEffort }
+            "codex"  { $row.CodexEffort }
+            default  { "" }
+        }
+
         $defaultIdx = 0
         for ($i = 0; $i -lt $choices.Count; $i++) {
             if ($choices[$i].Model -ne $current) { continue }
-            if ($Target -eq "codex" -and $row.CodexEffort -and $choices[$i].Extra -ne $row.CodexEffort) { continue }
+            if ($effort -and $choices[$i].Extra -ne $effort) { continue }
             $defaultIdx = $i + 1
             break
         }
@@ -293,8 +361,11 @@ function Select-SwarmDevModels {
         for ($i = 0; $i -lt $choices.Count; $i++) {
             $c    = $choices[$i]
             $mark = if (($i + 1) -eq $defaultIdx) { " (default)" } else { "" }
-            Write-Host ("    {0}) [{1}] {2} - {3}{4}" -f ($i + 1), $c.Tier.PadRight(6), $c.Model, $c.Description, $mark)
+            $label = if ($c.Extra) { "$($c.Model), $($c.Extra) effort" } else { $c.Model }
+            Write-Host ("    {0}) [{1}] {2} - {3}{4}" -f ($i + 1), $c.Tier.PadRight(6), $label, $c.Description, $mark)
         }
+
+        Write-Host "    $($choices.Count + 1)) other - type a model name"
 
         while ($true) {
             $answer = (Read-Host "  Model for $($row.Agent) [$defaultIdx]").Trim()
@@ -305,7 +376,23 @@ function Select-SwarmDevModels {
                 $selection[$row.Agent] = [pscustomobject]@{ Model = $pick.Model; Extra = $pick.Extra }
                 break
             }
-            Write-Host "  Enter a number between 1 and $($choices.Count)." -ForegroundColor Yellow
+            if ($n -eq $choices.Count + 1) {
+                $custom = (Read-Host "  Model name").Trim()
+                # Goes into YAML and TOML, so keep to characters model names use.
+                if ($custom -match '^[A-Za-z0-9][A-Za-z0-9 ._:/@()-]*$') {
+                    $customEffort = $effort
+                    if ($Target -ne "copilot") {
+                        $typed = (Read-Host "  Effort (low, medium, high, xhigh, max) [$(if ($effort) { $effort } else { 'default' })]").Trim()
+                        if ($typed -cin @("low", "medium", "high", "xhigh", "max")) { $customEffort = $typed }
+                        elseif ($typed) { Write-Host "  Unknown effort; keeping the default." -ForegroundColor Yellow }
+                    }
+                    $selection[$row.Agent] = [pscustomobject]@{ Model = $custom; Extra = $customEffort }
+                    break
+                }
+                Write-Host "  That does not look like a model name." -ForegroundColor Yellow
+                continue
+            }
+            Write-Host "  Enter a number between 1 and $($choices.Count + 1)." -ForegroundColor Yellow
         }
     }
 

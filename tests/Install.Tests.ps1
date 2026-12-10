@@ -25,7 +25,7 @@ Describe 'install' {
 
         function Invoke-Install {
             param([string]$Target, [string]$Root, [switch]$DryRun, [switch]$NoClobber)
-            & $script:Install -Target $Target `
+            & $script:Install -Target $Target -Defaults `
                 -Destination $Root `
                 -SkillsDestination (Join-Path $Root 'skills') `
                 -DryRun:$DryRun -NoClobber:$NoClobber *> $null
@@ -117,6 +117,101 @@ Describe 'install' {
             $text | Should -MatchExactly 'averroes'
             $text | Should -Not -MatchExactly 'Averroes'
             $text | Should -MatchExactly 'ticket-groomer'
+        }
+
+        It 'writes the model, effort and tools from targets.psv' {
+            Invoke-Install -Target claude -Root $script:Root
+            $row  = $script:Targets | Where-Object Agent -eq 'planner'
+            $text = Get-Content (Join-Path (Get-AgentDir $script:Root) 'planner.md') -Raw
+            $text | Should -Match "(?m)^model: $($row.ClaudeModel)$"
+            $text | Should -Match "(?m)^effort: $($row.ClaudeEffort)$"
+            $text | Should -Match ([regex]::Escape("tools: $($row.ClaudeTools)"))
+        }
+
+        It 'omits tools for an agent that inherits them all' {
+            Invoke-Install -Target claude -Root $script:Root
+            Get-Content (Join-Path (Get-AgentDir $script:Root) 'ticket-groomer.md') -Raw | Should -Not -Match '(?m)^tools:'
+        }
+
+        It 'uses native prompts free of Copilot plumbing' -ForEach @('orchestrator', 'planner', 'implementer', 'averroes', 'unit-test-runner') {
+            Invoke-Install -Target claude -Root $script:Root
+            Get-Content (Join-Path (Get-AgentDir $script:Root) "$_.md") -Raw |
+                Should -Not -Match '/memories/|vscode/|CONTEXT REQUEST|Copilot'
+        }
+
+        It 'puts the Claude preamble in front of prompts that have no native version' {
+            Invoke-Install -Target claude -Root $script:Root
+            Get-Content (Join-Path (Get-AgentDir $script:Root) 'pr-reviewer.md') -Raw | Should -Match '## Running in Claude Code'
+        }
+
+        It 'preloads only skills that ship and lists only agents that exist' {
+            foreach ($row in $script:Targets) {
+                if ($row.ClaudeExtra -match 'skills: \[([^\]]+)\]') {
+                    foreach ($s in $Matches[1] -split ',\s*') { Join-Path $script:RepoRoot "skills/$s/SKILL.md" | Should -Exist }
+                }
+                if ($row.ClaudeTools -match 'Agent\(([^)]+)\)') {
+                    foreach ($a in $Matches[1] -split ',\s*') { $script:Targets.ClaudeName | Should -Contain $a }
+                }
+            }
+        }
+
+        It 'installs and removes the /swarmdev command' {
+            Invoke-Install -Target claude -Root $script:Root
+            $skill = Join-Path (Get-SkillDir $script:Root) 'swarmdev/SKILL.md'
+            $skill | Should -Exist
+            Get-Content $skill -Raw | Should -Match '(?m)^disable-model-invocation: true'
+            Invoke-Uninstall -Target claude -Root $script:Root
+            Split-Path $skill | Should -Not -Exist
+        }
+    }
+
+    Context 'model picker' {
+
+        BeforeAll {
+            $script:Catalog = Read-SwarmDevModelCatalog (Join-Path $script:RepoRoot 'install/models.psv')
+        }
+
+        It 'keeps the targets.psv model and effort on Enter for <_>' -ForEach @('claude', 'codex') {
+            Mock Read-Host { '' }
+            $picked = Select-SwarmDevModels -Target $_ -Map $script:Targets -Catalog $script:Catalog 6> $null
+            foreach ($row in $script:Targets) {
+                $model, $effort = if ($_ -eq 'claude') { $row.ClaudeModel, $row.ClaudeEffort } else { $row.CodexModel, $row.CodexEffort }
+                $picked[$row.Agent].Model | Should -Be $model
+                $picked[$row.Agent].Extra | Should -Be $effort
+            }
+        }
+
+        It 'accepts a typed model name' {
+            $other = @($script:Catalog | Where-Object Target -eq 'claude').Count + 1
+            Mock Read-Host { "$other" } -ParameterFilter { $Prompt -like '*Model for*' }
+            Mock Read-Host { 'claude-opus-5-5' } -ParameterFilter { $Prompt -like '*Model name*' }
+            Mock Read-Host { 'low' } -ParameterFilter { $Prompt -like '*Effort*' }
+            $picked = Select-SwarmDevModels -Target claude -Map $script:Targets -Catalog $script:Catalog 6> $null
+            $picked['planner'].Model | Should -Be 'claude-opus-5-5'
+            $picked['planner'].Extra | Should -Be 'low'
+        }
+
+        It 'picking inherit clears the effort' {
+            $row   = $script:Targets | Where-Object Agent -eq 'planner'
+            $parts = Get-SwarmDevPlatformParts -Path (Join-Path $script:RepoRoot 'agents/planner.agent.md') -Target claude
+            ConvertTo-SwarmDevClaudeAgent -Parts $parts -Row $row -Map $script:Targets -ModelOverride inherit -EffortOverride '' |
+                Should -Not -Match '(?m)^effort:'
+        }
+    }
+
+    Context 'bash installer' -Skip:(-not ($IsLinux -or $IsMacOS)) {
+
+        It 'renders the same agents as PowerShell for <_>' -ForEach @('claude', 'codex') {
+            $bashRoot = Join-Path $script:Root 'bash'
+            $psRoot   = Join-Path $script:Root 'ps'
+            Invoke-Install -Target $_ -Root $psRoot
+            & bash (Join-Path $script:RepoRoot 'install/install.sh') --target $_ --defaults --dest $bashRoot *> $null
+            $LASTEXITCODE | Should -Be 0
+            $files = Get-ChildItem (Get-AgentDir $psRoot) -File
+            $files.Count | Should -Be $script:AgentCount
+            foreach ($f in $files) {
+                Get-Content (Join-Path (Get-AgentDir $bashRoot) $f.Name) -Raw | Should -BeExactly (Get-Content $f.FullName -Raw)
+            }
         }
     }
 

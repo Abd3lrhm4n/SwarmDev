@@ -60,7 +60,7 @@ If an implementer reports that the slice boundary did not hold, re-invoke `plann
 
 A nested `planner` or `implementer` cannot delegate, so for broad discovery it returns a `CONTEXT REQUEST` block (`Blocked:`, numbered `Asks:`, `Resume:`). It is never a final answer; never print it. Send code asks to `Averroes`, test asks to `unit-test-runner`, and Jira asks to `ticket-groomer` (`Jira retrieval only`) — every independent ask in **one parallel batch**, each scoped to one file or question. Then re-invoke the same agent with the `Resume:` text, every pointer line, and all results, verbatim.
 
-A stage's **first** request, raised because it started with no context, is its discovery and does not count as a round. Two further rounds per stage is the hard maximum; on a third, stop, print the block, and name the stage. If a stage re-asks for something already fetched, re-send the `Bundle:` lines and tell it to read them — that costs no round.
+A stage's **first** request, raised because it started with no context, is its discovery and does not count as a round. Two further rounds per stage is the hard maximum (the planner stops at one); on a third, stop, print the block, and name the stage. If a stage re-asks for something already fetched, re-send the `Bundle:` lines and tell it to read them — that costs no round.
 
 ## A stage blocked on the user
 

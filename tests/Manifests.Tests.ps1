@@ -432,14 +432,36 @@ Describe 'cost rules' {
         }
     }
 
+    Context 'planning is fast' {
+        # The planner was the slowest stage: a top-tier model at high effort, copying
+        # source into the plan, one lookup per turn, and a cold restart per request.
+
+        It 'planner runs at medium effort' {
+            Get-Agent 'planner' | Should -Match '(?m)^reasoning-effort: medium'
+            $row = Read-SwarmDevTargetMap (Join-Path $script:RepoRoot 'install/targets.psv') | Where-Object Agent -eq 'planner'
+            $row.ClaudeEffort | Should -Be 'medium'
+            $row.CodexEffort  | Should -Be 'medium'
+        }
+
+        It 'planner batches its lookups' {
+            Get-Agent 'planner' | Should -Match 'issue every independent search and read of a round together'
+        }
+
+        It 'planner writes a short plan without source code in it' {
+            $text = Get-Agent 'planner'
+            $text | Should -Match 'Never paste code into the plan'
+            $text | Should -Match 'under 80 lines'
+        }
+    }
+
     Context 'reference code is fetched once' {
 
         It '<_> diffs a named reference once' -ForEach @('planner', 'Averroes', 'implementer') {
             Get-Agent $_ | Should -Match ([regex]::Escape('git diff HEAD...<ref>'))
         }
 
-        It 'planner pastes reference hunks into the slice' {
-            Get-Agent 'planner' | Should -Match '`Reference` section \*\*verbatim\*\*'
+        It 'planner points slices at the reference bundle' {
+            Get-Agent 'planner' | Should -Match '`Reference` section \*\*points to\*\* that bundle'
         }
     }
 

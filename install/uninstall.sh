@@ -70,9 +70,10 @@ for target in $RESOLVED; do
   done
 
   step "Skills"
-  for d in "$SKILLS_SRC"/*/; do
-    [[ -d "$d" ]] || continue
+  for d in "$SKILLS_SRC"/*/ swarmdev; do
     name="$(basename "$d")"
+    # swarmdev is the generated /swarmdev command, Claude Code only.
+    if [[ "$name" == "swarmdev" && "$target" != "claude" ]]; then continue; fi
     out_path="$SKILLS_DEST_DIR/$name"
     if [[ -e "$out_path" ]]; then
       if [[ $DRY_RUN -eq 1 ]]; then echo "  would remove $name/"; else rm -rf "$out_path"; echo "  removed $name/"; fi

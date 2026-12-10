@@ -70,7 +70,7 @@ Discovering everything, planning everything, then editing everything has one fai
 - **The orchestrator runs the loop**: `implementer(slice n)`, then `unit-test-runner(slice n)` **in the background, beside** `implementer(slice n+1)`, and after the last slice **one foreground runner pass** over every test the loop produced. Nothing depends on a background result: a `FAILED` or `BLOCKED` background run never stops or delays the loop. The final pass is authoritative; a failure there gets at most two implementer fix rounds, naming the slices the failing tests came from.
 - **The runner is invoked only when there is something to prove.** A slice that adds no test and touches nothing an existing test covers is marked `verify: build-only` by the planner and confirmed by the implementer's `Tests added/changed: none` line — no runner. When several slices target the *same* test class, the names are carried forward to one run instead of one cold runner invocation per slice. Runs filter to exactly the named methods and let the framework execute them in parallel.
 - **`implementer` implements exactly one slice per invocation** and leaves the tree compiling. If a slice boundary doesn't hold, it says so and the orchestrator takes the remainder back to `planner` once for a revision.
-- **Discovery still happens once.** Slices share the same bundles, and each slice's `Reference` and `Needs` sections carry the verbatim excerpts its implementer edits against — including the hunks of a reference implementation, diffed once by `Averroes` — so implementers do not stop mid-slice to look things up.
+- **Discovery still happens once.** Slices share the same bundles, and each slice's `Reference` section points to the code its implementer mirrors — a line range, or the bundle holding a reference implementation's hunks, diffed once by `Averroes`. The plan never contains the code: having the planner write it out again made planning the slowest stage.
 
 ### Testing in the background
 
@@ -109,7 +109,7 @@ sequenceDiagram
 
 - A `CONTEXT REQUEST` is never shown to the user — it is an internal callback, not a final answer.
 - Each ask must stand alone, because whoever runs it sees only that line.
-- The orchestrator re-invokes **the same agent** that asked, forwarding the `Resume:` text plus every prior and new bundle verbatim. A cold stage's first request is its discovery and is free; after that, two rounds per stage maximum; a third stops the chain and the planner writes the best plan it can with holes marked instead.
+- The orchestrator re-invokes **the same agent** that asked, forwarding the `Resume:` text plus every prior and new bundle verbatim. A cold stage's first request is its discovery and is free; after that, two rounds per stage maximum (one for the planner); beyond that the planner writes the best plan it can with holes marked instead.
 - Test execution never goes through a callback. Under a sliced plan the orchestrator runs tests itself (in the background, then once at the end), so the implementer only builds and reports its `build state`; in direct and fast-path modes the implementer runs its own targeted tests.
 - What a specialist must **never** do when blocked is ask the user to paste code, or guess a path or signature it was never shown.
 
@@ -211,12 +211,13 @@ Every row in `install/targets.psv` carries a recommended **tier**, and the shipp
 | `medium` | `implementer`, `Feature Documentation` | Following a plan and writing docs needs accuracy, not maximum reasoning. |
 | `high` | `planner`, `PR Reviewer` | Plan quality compounds across the rest of the chain, and a review must catch subtle logic and coverage gaps, so this is where reasoning pays off. |
 
-On Codex the tier drives both `model` and `model_reasoning_effort`.
+On Claude Code and Codex each row also sets an effort level.
 
-Run the installer with `-Interactive` / `--interactive` to choose a model per agent per target; the prompt shows each agent's tier and preselects the current value. Otherwise edit `install/targets.psv` and re-run install.
+The installer asks for a model per agent per target when run from a terminal; the prompt shows each agent's tier and preselects the current value. Otherwise edit `install/targets.psv` and re-run install.
 
 ## Extending the system
 
 - **Add an agent:** create `agents/<name>.agent.md` with frontmatter (`name`, `description`, `tools`, `agents`, `model`, `argument-hint`), add a matching row to `install/targets.psv` (including its recommended tier) so it can be installed for Claude Code and Codex, reference it from the `agents` list of any agent that should call it, and re-run install.
+- **Write a prompt for one platform:** create `platforms/<target>/<same file name>.agent.md`. It replaces the prompt and description there; models and tools still come from `targets.psv`. Agents without one get `platforms/<target>/_preamble.md` in front of the canonical prompt.
 - **Add a skill:** create `skills/<name>/SKILL.md` with `name` + `description` frontmatter, add it to the ownership map in [skills.md](skills.md), then reference it in the relevant agent's "Skill awareness" section.
 - **Retarget for a new stack:** `unit-test-runner` auto-detects common toolchains and records what worked to `/memories/repo/`; you can also pre-seed a documented test command there for deterministic selection. Extend the implementation skills (`query-patterns`, `oop-best-practices`, `dotnet9-csharp13`, `python-best-practices`, `typescript-best-practices`, `angular-ngrx-structure`, `angular-ngrx-best-practices`, `react-best-practices`, `react-redux-best-practices`, `rails-best-practices`) or add your own to match your language and tooling.

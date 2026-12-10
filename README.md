@@ -85,7 +85,7 @@ The `orchestrator` never does the work itself — it forwards the request (and e
 
 ## Installation
 
-Agents are authored once in [agents/](agents) as VS Code Copilot `*.agent.md` files. The install scripts translate them into each platform's native format and copy the skills unchanged.
+Agents are authored once in [agents/](agents) as VS Code Copilot `*.agent.md` files. The install scripts translate them into each platform's native format and copy the skills unchanged. Prompts written specifically for one platform live in [platforms/](platforms) and win over `agents/` there.
 
 | Target | Agents | Skills |
 | --- | --- | --- |
@@ -102,9 +102,9 @@ For the `copilot` target, `install.ps1` also builds and installs the read-dedupl
 ```powershell
 git clone <your-repo-url> SwarmDev
 cd SwarmDev
-./install/install.ps1                    # Copilot only (default)
-./install/install.ps1 -Target all        # Copilot + Claude Code + Codex
-./install/install.ps1 -Target all -Interactive   # pick a model per agent
+./install/install.ps1                    # asks which tool, then a model per agent
+./install/install.ps1 -Target claude     # Claude Code; asks for the models
+./install/install.ps1 -Target all -Defaults      # everything, no questions
 ./install/install.ps1 -Target claude -DryRun
 ```
 
@@ -114,9 +114,9 @@ cd SwarmDev
 git clone <your-repo-url> SwarmDev
 cd SwarmDev
 chmod +x install/install.sh
-./install/install.sh                     # Copilot only (default)
-./install/install.sh --target all        # Copilot + Claude Code + Codex
-./install/install.sh --target all --interactive  # pick a model per agent
+./install/install.sh                     # asks which tool, then a model per agent
+./install/install.sh --target claude     # Claude Code; asks for the models
+./install/install.sh --target all --defaults     # everything, no questions
 ./install/install.sh --target claude --dry-run
 ```
 
@@ -127,8 +127,9 @@ Previously installed agents and skills under their old names are not removed aut
 
 | PowerShell | Bash | Effect |
 | --- | --- | --- |
-| `-Target <t>` | `--target <t>` | `copilot` (default), `claude`, `codex`, or `all`. |
-| `-Interactive` | `--interactive` | Pick the model for each agent, once per selected target. |
+| `-Target <t>` | `--target <t>` | `copilot`, `claude`, `codex`, or `all`. Asked for when omitted; `copilot` if nothing can be asked. |
+| `-Interactive` | `--interactive` | Ask for models even when input is piped. |
+| `-Defaults` | `--defaults` | Ask nothing; use the recommended model for every agent. |
 | `-Destination <dir>` | `--dest <dir>` | Install into a custom root instead of the target's default. Requires a single target. |
 | `-SkillsDestination <dir>` | `--skills-dest <dir>` | Install skills into a custom directory. Requires a single target. |
 | `-DryRun` | `--dry-run` | Show what would change without writing. |
@@ -152,7 +153,7 @@ Uninstall removes only the agents and skills this repo ships, under the same per
 
 Models are **platform specific** — a Claude model can't run on Codex and an OpenAI model can't run on Claude Code — so every agent gets one model per target. Two ways to set them:
 
-- **Interactive.** Run the installer with `-Interactive` / `--interactive`. It asks once per agent, per selected target, listing only the models valid for that platform. Press Enter to keep the recommended default.
+- **At install time.** Run from a terminal, the installer asks once per agent, per selected target, listing only the models valid for that platform (with the effort level on Claude Code and Codex). Press Enter to keep the recommended default, or pick `other` to type a model name. `-Defaults` / `--defaults` skips the questions.
 - **Declarative.** Edit [install/targets.psv](install/targets.psv) (the per-agent defaults) and re-run install. The models offered by the picker come from [install/models.psv](install/models.psv) — trim that file down to the models your account actually has.
 
 ### Tiers
@@ -163,25 +164,25 @@ Each agent carries a recommended **tier** in `targets.psv`, because the cheapest
 | --- | --- | --- |
 | `low` | `orchestrator`, `Averroes`, `unit-test-runner` | Routing, code lookups, and running tests are mechanical and high-volume. Speed and cost matter more than depth. |
 | `medium` | `implementer`, `Feature Documentation` | Day-to-day code writing and documentation: a balanced model follows a plan accurately without overthinking. |
-| `high` | `planner` | Planning and design is where reasoning quality pays off — a bad plan costs far more than a slow one. |
+| `high` | `planner` | Planning needs a strong model, but runs at medium effort: it settles the approach, and the implementer works out the detail. |
 
 Defaults per platform:
 
 | Agent | Tier | Copilot | Claude Code | Codex |
 | --- | --- | --- | --- | --- |
-| `orchestrator` | low | `MAI Code 2 (copilot)` | `haiku` | `gpt-5.6-terra`, effort `low` |
-| `Averroes` | low | `mai-code-1.1-flash` | `haiku` | `gpt-5.6-terra`, effort `low` |
-| `unit-test-runner` | low | `mai-code-1.1-flash` | `haiku` | `gpt-5.6-terra`, effort `low` |
-| `implementer` | medium | `GPT-6.1 Terra (copilot)` | `sonnet` | `gpt-5.6`, effort `medium` |
-| `Feature Documentation` | medium | `Auto (copilot)` | `sonnet` | `gpt-5.6`, effort `medium` |
-| `planner` | high | `GPT-6.1 Sol (copilot)` | `opus` | `gpt-5.6`, effort `high` |
-| `PR Reviewer` | high | `Auto (copilot)` | `opus` | `gpt-5.6`, effort `high` |
-| `ticket-groomer` | high | `Auto (copilot)` | `opus` | `gpt-5.6`, effort `high` |
+| `orchestrator` | low | `MAI Code 2 (copilot)` | `haiku`, effort `medium` | `gpt-5.6-terra`, effort `low` |
+| `Averroes` | low | `mai-code-1.1-flash` | `haiku`, effort `medium` | `gpt-5.6-terra`, effort `low` |
+| `unit-test-runner` | low | `mai-code-1.1-flash` | `haiku`, effort `low` | `gpt-5.6-terra`, effort `low` |
+| `implementer` | medium | `GPT-6.1 Terra (copilot)` | `sonnet`, effort `medium` | `gpt-5.6`, effort `medium` |
+| `Feature Documentation` | medium | `Auto (copilot)` | `sonnet`, effort `medium` | `gpt-5.6`, effort `medium` |
+| `planner` | high | `GPT-6.1 Sol (copilot)` | `opus`, effort `medium` | `gpt-5.6`, effort `medium` |
+| `PR Reviewer` | high | `Auto (copilot)` | `opus`, effort `high` | `gpt-5.6`, effort `high` |
+| `ticket-groomer` | high | `Auto (copilot)` | `opus`, effort `medium` | `gpt-5.6`, effort `high` |
 
 Copilot model preferences are declared in the agent files and must be available
 in your session. Reinstall the agents and restart the client after changing them.
 
-On Codex the tier maps to both the model and `model_reasoning_effort`; picking a tier in the interactive prompt sets both.
+On Claude Code and Codex each choice in the prompt sets both the model and its effort.
 
 The picker preselects the current value: for Claude Code and Codex that is the `targets.psv` row, for Copilot it is the `model:` line already in the agent file.
 
@@ -189,7 +190,7 @@ The picker preselects the current value: for Claude Code and Codex that is the `
 
 ## Platform support
 
-The canonical agent definition lives in [agents/](agents). Per-platform models, tools, and sandboxes live in [install/targets.psv](install/targets.psv) — edit that file to retune any of them, then re-run install. The model choices offered by `-Interactive` / `--interactive` live in [install/models.psv](install/models.psv).
+The canonical agent definition lives in [agents/](agents). Per-platform models, tools, and sandboxes live in [install/targets.psv](install/targets.psv) — edit that file to retune any of them, then re-run install. The model choices the installer offers live in [install/models.psv](install/models.psv).
 
 What the installer changes per target:
 
@@ -197,19 +198,32 @@ What the installer changes per target:
 | --- | --- | --- | --- |
 | Format | `*.agent.md` (copied as-is) | Markdown + YAML frontmatter | TOML |
 | Tool restriction | `tools:` groups | `tools:` (Claude tool names) | `sandbox_mode` |
-| Model | `model:` list | `model:` (`haiku`/`sonnet`/…) | `model` + `model_reasoning_effort` |
+| Model | `model:` list | `model:` + `effort:` | `model` + `model_reasoning_effort` |
 | Delegation | `agents:` allowlist | `Agent` in `tools` | any custom agent |
+| Prompts | `agents/` | `platforms/claude/`, else `agents/` + preamble | `agents/` + preamble |
+| Entry point | `orchestrator` in the agent picker | `/swarmdev`, or `claude --agent orchestrator` | ask for the `orchestrator` agent |
 | Agent names | `Averroes`, `Feature Documentation` | `averroes`, `feature-documentation` | `averroes`, `feature_documentation` |
 
 Because each platform has its own naming rules, cross-agent references inside the prompt bodies are rewritten to match — on Codex, for example, `Averroes` becomes `averroes` and `unit-test-runner` becomes `unit_test_runner` everywhere they appear.
 
-**Known gaps.** A few instructions in the agent prompts are Copilot-specific and are simply ignored elsewhere: `/memories/repo/` (Claude Code has per-agent `memory:`, Codex has memories) and the `vscode/askQuestions` clarification tool. Claude Code and Codex also don't support Copilot's per-agent delegation allowlist, so the chain discipline there is enforced by the prompts rather than by configuration.
+### Claude Code
+
+`orchestrator`, `planner`, `implementer`, `Averroes`, and `unit-test-runner` have prompts of their own in [platforms/claude/](platforms/claude), about a quarter of the size of the Copilot ones. They drop what Claude Code does not need:
+
+- **Run the orchestrator as the main conversation**, with `/swarmdev <request>` or `claude --agent orchestrator`. Only the main conversation can ask you questions. `/swarmdev` runs on your session's model; `--agent` uses the model chosen at install.
+- **Agents are resumed, not restarted.** Answers, fixes, and later slices go to the same agent, which keeps what it already read.
+- **No `CONTEXT REQUEST` round trips.** Agents can call `averroes` themselves.
+- **Plans are files** in `.swarmdev/` in your project, which ignores itself in git.
+
+The read-deduplication hook is not installed for Claude Code: it handles only Copilot's `read_file` tool.
+
+**Known gaps.** Codex uses the Copilot prompts with a short preamble that maps the tools. Nested Claude Code agents and Codex have no per-agent delegation allowlist, so the prompts enforce it.
 
 ---
 
 ## Usage
 
-Once installed and the window is reloaded, pick an agent in the Copilot Chat agent picker:
+Once installed and the window is reloaded, type `/swarmdev <request>` in Claude Code, or pick an agent in the Copilot Chat agent picker:
 
 - Ask **`orchestrator`** for anything — it decides who handles it.
 - Or call a specialist directly, e.g. **`Averroes`** to explain code, **`Feature Documentation`** to document a feature, **`PR Reviewer`** with a Bitbucket PR URL (set `BITBUCKET_EMAIL` + `BITBUCKET_API_TOKEN` first). To review every open PR automatically, see [docs/pr-review-automation.md](docs/pr-review-automation.md).
@@ -277,6 +291,7 @@ It exits non-zero when a limit is exceeded. Edit `tests/scenarios/budgets.json` 
 ```
 SwarmDev/
 ├── agents/            # *.agent.md custom agent definitions
+├── platforms/         # prompts written for one platform (Claude Code, Codex)
 ├── skills/            # <skill>/SKILL.md reusable skills
 ├── hooks/             # read-deduplication hook (Rust crate, Copilot)
 ├── automation/        # CI definitions (Bitbucket Pipelines PR review)

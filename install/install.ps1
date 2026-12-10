@@ -11,21 +11,26 @@
         codex     agents -> ~/.codex/agents/<name>.toml         skills -> ~/.agents/skills/
 
     Skills use the Agent Skills SKILL.md format and are copied unchanged for every
-    platform. Per-platform agent models, tools, and sandboxes come from
-    install/targets.psv; the models offered by -Interactive come from
-    install/models.psv.
+    platform. Prompts written for one platform live in platforms/<target>/ and win
+    over ./agents there. Models, tools, and sandboxes come from install/targets.psv;
+    the models offered come from install/models.psv.
+
+    At a terminal, the installer asks which tool to install for (unless -Target is
+    given) and which model each agent should use, once per tool. Press Enter to keep
+    the recommended one. Use -Defaults to skip the questions.
 
     Existing files are overwritten unless -NoClobber is supplied. Use -DryRun to
     preview changes without writing anything.
 
 .PARAMETER Target
-    One or more of: copilot, claude, codex, all. Defaults to copilot.
+    One or more of: copilot, claude, codex, all. Asked for when omitted; copilot when
+    nothing can be asked.
 
 .PARAMETER Interactive
-    Prompt for the model to use for each agent, per target. Models are platform
-    specific, so you are asked once per selected target. Each agent shows its
-    recommended tier (low for routing/tests, medium for implementation, high for
-    planning) and Enter keeps the recommended default.
+    Ask even when input is redirected.
+
+.PARAMETER Defaults
+    Ask nothing; use the recommended model for every agent.
 
 .PARAMETER Destination
     Root directory to install into, overriding the selected target's default.
@@ -45,7 +50,7 @@
     ./install/install.ps1
 
 .EXAMPLE
-    ./install/install.ps1 -Target all -Interactive
+    ./install/install.ps1 -Target all -Defaults
 
 .EXAMPLE
     ./install/install.ps1 -Target claude -DryRun
@@ -53,8 +58,9 @@
 [CmdletBinding()]
 param(
     [ValidateSet("copilot", "claude", "codex", "all")]
-    [string[]]$Target = @("copilot"),
+    [string[]]$Target,
     [switch]$Interactive,
+    [switch]$Defaults,
     [string]$Destination,
     [string]$SkillsDestination,
     [switch]$DryRun,
@@ -76,7 +82,11 @@ if (-not (Test-Path $agentsSrc) -or -not (Test-Path $skillsSrc)) {
     throw "Could not find 'agents' and 'skills' folders next to the repo root ($repoRoot)."
 }
 
-$targets = Resolve-SwarmDevTargets $Target
+if ($Interactive -and $Defaults) { throw "-Interactive and -Defaults cannot be combined." }
+$ask = [bool]$Interactive -or (-not $Defaults -and (Test-SwarmDevInteractive))
+if (-not $Target) { $Target = if ($ask) { @(Select-SwarmDevTargets) } else { @("copilot") } }
+
+$targets = @(Resolve-SwarmDevTargets $Target)
 if (($Destination -or $SkillsDestination) -and $targets.Count -gt 1) {
     throw "-Destination and -SkillsDestination require exactly one -Target."
 }
@@ -85,7 +95,7 @@ $map  = Read-SwarmDevTargetMap (Join-Path $PSScriptRoot "targets.psv")
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $catalog = @()
-if ($Interactive) { $catalog = Read-SwarmDevModelCatalog (Join-Path $PSScriptRoot "models.psv") }
+if ($ask) { $catalog = Read-SwarmDevModelCatalog (Join-Path $PSScriptRoot "models.psv") }
 
 $agentInfo = @()
 foreach ($file in Get-ChildItem $agentsSrc -Filter "*.agent.md" -File) {
@@ -104,12 +114,12 @@ foreach ($t in $targets) {
     if ($DryRun) { Write-Host "(dry run - no files will be written)" -ForegroundColor Yellow }
 
     $selection = @{}
-    if ($Interactive) {
-        $defaults = @{}
+    if ($ask) {
+        $modelDefaults = @{}
         if ($t -eq "copilot") {
-            foreach ($info in $agentInfo) { $defaults[$info.Parts.Name] = $info.Parts.Model }
+            foreach ($info in $agentInfo) { $modelDefaults[$info.Parts.Name] = $info.Parts.Model }
         }
-        $selection = Select-SwarmDevModels -Target $t -Map $map -Catalog $catalog -AgentNames $agentNames -Defaults $defaults
+        $selection = Select-SwarmDevModels -Target $t -Map $map -Catalog $catalog -AgentNames $agentNames -Defaults $modelDefaults
     }
 
     foreach ($dir in @($agentsDest, $skillsDest)) {
@@ -140,10 +150,12 @@ foreach ($t in $targets) {
                 if ($modelOverride) { $content = Set-SwarmDevCopilotModel -Content $content -Model $modelOverride }
             }
             "claude" {
-                $content = ConvertTo-SwarmDevClaudeAgent -Parts $parts -Row $row -Map $map -ModelOverride $modelOverride
+                $platform = Get-SwarmDevPlatformParts -Path $srcFile.FullName -Target $t
+                $content = ConvertTo-SwarmDevClaudeAgent -Parts $platform -Row $row -Map $map -ModelOverride $modelOverride -EffortOverride $effortOverride
             }
             "codex" {
-                $content = ConvertTo-SwarmDevCodexAgent -Parts $parts -Row $row -Map $map -ModelOverride $modelOverride -EffortOverride $effortOverride
+                $platform = Get-SwarmDevPlatformParts -Path $srcFile.FullName -Target $t
+                $content = ConvertTo-SwarmDevCodexAgent -Parts $platform -Row $row -Map $map -ModelOverride $modelOverride -EffortOverride $effortOverride
             }
         }
 
@@ -164,6 +176,18 @@ foreach ($t in $targets) {
             if (Test-Path $outPath) { Remove-Item $outPath -Recurse -Force }
             Copy-Item $_.FullName -Destination $outPath -Recurse -Force
             Write-Host "  installed $($_.Name)/"
+        }
+    }
+
+    if ($t -eq "claude") {
+        $outPath = Join-Path (Join-Path $skillsDest "swarmdev") "SKILL.md"
+        if ($NoClobber -and (Test-Path $outPath)) { Write-Host "  skip (exists) swarmdev/" }
+        elseif ($DryRun) { Write-Host "  would write skill swarmdev/" }
+        else {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $outPath) | Out-Null
+            $platform = Get-SwarmDevPlatformParts -Path (Join-Path $agentsSrc "orchestrator.agent.md") -Target $t
+            [System.IO.File]::WriteAllText($outPath, (ConvertTo-SwarmDevClaudeSkill $platform), $utf8)
+            Write-Host "  installed swarmdev/ (the /swarmdev command)"
         }
     }
 

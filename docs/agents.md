@@ -1,6 +1,6 @@
 # Agents Reference
 
-Each agent is a Markdown file with YAML frontmatter under `agents/`. The frontmatter declares the agent's `name`, `description`, allowed `tools`, callable sub-`agents`, `model` preference, and an `argument-hint`. This is the canonical, VS Code Copilot-shaped definition; the install scripts translate it into `~/.copilot/agents/`, `~/.claude/agents/`, or `~/.codex/agents/` depending on the chosen target.
+Each agent is a Markdown file with YAML frontmatter under `agents/`. The frontmatter declares the agent's `name`, `description`, allowed `tools`, callable sub-`agents`, `model` preference, and an `argument-hint`. This is the canonical, VS Code Copilot-shaped definition; the install scripts translate it into `~/.copilot/agents/`, `~/.claude/agents/`, or `~/.codex/agents/` depending on the chosen target. This page describes the Copilot behavior; the Claude Code versions in `platforms/claude/` are shorter and differ as described in the [README](../README.md#claude-code).
 
 The `model` here is the Copilot default only. Claude Code and Codex models are set per agent in `install/targets.psv`, and the installer's `-Interactive` / `--interactive` flag lets you pick one per agent per platform — see [architecture.md](architecture.md#models) for the tier guidance (low for routing and tests, medium for implementation, high for planning).
 
@@ -60,13 +60,15 @@ Every agent begins its responses with `**[Agent: <name>]**` so you can trace the
 
 **Tools:** `vscode/memory`, `vscode/askQuestions`, `agent`, `web`, `todo`, `read`, `search`, `edit` (scratch files only), and the `jira-mcp` server (read-only: a named ticket's description, acceptance criteria, and comments feed Requirements). **Delegates to:** `Averroes`, `unit-test-runner`.
 
-**Targeted reads, not scans:** planner has read-only `search` and `read` for **targeted** lookups — a signature, a call site, a registration, an excerpt a step will land on, about ten per invocation. Broad discovery (a feature across modules, git history and diffs) stays with `Averroes`, reached by delegation or, when nested, a `CONTEXT REQUEST`. Before this, planner had no code access at all, and every missing signature cost a full orchestrator → `Averroes` → planner round-trip; one 10-file change ran the planner five times. It starts every invocation cold — a prompt that *refers* to an earlier bundle without giving its path carries no context at all.
+**Targeted reads, not scans:** planner has read-only `search` and `read` for **targeted** lookups — a signature, a call site, a registration — in about three rounds, each round's lookups issued together. Broad discovery (a feature across modules, git history and diffs) stays with `Averroes`, reached by delegation or, when nested, a `CONTEXT REQUEST`. Before this, planner had no code access at all, and every missing signature cost a full orchestrator → `Averroes` → planner round-trip; one 10-file change ran the planner five times. It starts every invocation cold — a prompt that *refers* to an earlier bundle without giving its path carries no context at all.
 
 **Memory, exact paths only:** it reads the `Plan:`, `Decisions:`, and `Bundle:` files it was handed, plus at most one matching `/memories/repo/` entry. It never lists `/memories/session/` or `/memories/repo/` — one run made 114 memory tool calls doing that.
 
-**Workflow:** reads its pointer files; if the request names a reference implementation (branch, commit, PR), its first discovery ask is a one-time `git diff HEAD...<ref>`, whose hunks it copies verbatim into each slice's `Reference` section; does targeted lookups itself and batches every broad ask into one `CONTEXT REQUEST`, seeding each ask with the names in the request; asks the user about remaining ambiguity; then writes a plan with Overview, Context, Requirements, Slices, Risks/Open Questions, Testing, and an empty Slice Log.
+**Workflow:** reads its pointer files; if the request names a reference implementation (branch, commit, PR), its first discovery ask is a one-time `git diff HEAD...<ref>`, which each slice's `Reference` section points to; does targeted lookups itself and batches every broad ask into one `CONTEXT REQUEST`, seeding each ask with the names in the request; asks the user about remaining ambiguity; then writes a plan of under 80 lines with Requirements, Slices, Risks/Open Questions, and an empty Slice Log.
 
-**Slices, not a step list:** each slice leaves the tree compiling, names its files, names the test that verifies it, states what it depends on, and carries in `Reference`/`Needs` the verbatim excerpts its implementer will edit against.
+**Built for speed:** it runs at medium effort, never pastes source into the plan (writing it out was the slowest thing it did, and the implementer reads the code anyway), allows one discovery round plus one follow-up, and skips baseline tests unless asked.
+
+**Slices, not a step list:** each slice leaves the tree compiling, names its files, names the test that verifies it, states what it depends on, and points in `Reference` to the bundle or `path:start-end` ranges its implementer should mirror.
 
 **Slicing has a floor.** Each slice is a cold implementer invocation that spends about ten tool calls re-orienting before it writes anything. So the **default is one slice**; two only when an early slice tests a risky assumption the rest depends on. Slices are split **by risk, never by layer** — repository → validator → handler → controller is one slice, or at most two. The ceiling is three. Slices sharing a verification target are marked `verify: build-only` except the last.
 
@@ -97,7 +99,7 @@ In direct or fast-path mode, a change that turns out to need an unsettled design
 
 **Slice Log write-back:** before returning from a slice, it appends a fixed-shape entry to the plan file — status, files changed, tests, what was verified, any deviation, and what the next slice must know. That file is the only state crossing between cold invocations.
 
-**Workflow:** reads only the files named in its prompt — `Plan:`, `Decisions:`, `Bundle:` — and at most two matching `/memories/repo/` entries; it never lists the memory folders. A slice's `Reference` and `Needs` sections carry the excerpts it edits against. Builds a todo list for its slice or change, implements in small steps, builds after a batch of changes, and marks each todo complete as it goes.
+**Workflow:** reads only the files named in its prompt — `Plan:`, `Decisions:`, `Bundle:` — and at most two matching `/memories/repo/` entries; it never lists the memory folders. A slice's `Reference` section points to the code it mirrors. Builds a todo list for its slice or change, implements in small steps, builds after a batch of changes, and marks each todo complete as it goes.
 
 **Build discipline:** every build carries an explicit `timeout` (3 min) so a hung terminal costs a bounded retry instead of the run, and runs quiet (`--nologo -v q -clp:ErrorsOnly` and per-stack equivalents) so warnings from files nobody touched don't enter context and get resent every turn. Two builds per slice maximum.
 

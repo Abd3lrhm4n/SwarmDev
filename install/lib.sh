@@ -9,7 +9,8 @@
 step() { printf '\033[36m==> %s\033[0m\n' "$1"; }
 
 # Parallel arrays populated by swarmdev_read_map.
-MAP_AGENT=(); MAP_TIER=(); MAP_CLAUDE_NAME=(); MAP_CLAUDE_MODEL=(); MAP_CLAUDE_TOOLS=()
+MAP_AGENT=(); MAP_TIER=(); MAP_CLAUDE_NAME=(); MAP_CLAUDE_MODEL=(); MAP_CLAUDE_EFFORT=()
+MAP_CLAUDE_TOOLS=(); MAP_CLAUDE_EXTRA=()
 MAP_CODEX_NAME=(); MAP_CODEX_MODEL=(); MAP_CODEX_EFFORT=(); MAP_CODEX_SANDBOX=()
 
 # Parallel arrays populated by swarmdev_read_catalog.
@@ -29,9 +30,9 @@ swarmdev_trim() {
 }
 
 swarmdev_read_map() {
-  local path="$1" line a tier cn cm ct xn xm xe xs
+  local path="$1" line a tier cn cm ce ct cx xn xm xe xs
   [[ -f "$path" ]] || { echo "Missing platform mapping file: $path" >&2; exit 1; }
-  while IFS='|' read -r a tier cn cm ct xn xm xe xs || [[ -n "$a" ]]; do
+  while IFS='|' read -r a tier cn cm ce ct cx xn xm xe xs || [[ -n "$a" ]]; do
     line="$(swarmdev_trim "$a")"
     if [[ -z "$line" || "${line:0:1}" == "#" ]]; then
       continue
@@ -41,7 +42,9 @@ swarmdev_read_map() {
     MAP_TIER+=("$(swarmdev_trim "$tier")")
     MAP_CLAUDE_NAME+=("$(swarmdev_trim "$cn")")
     MAP_CLAUDE_MODEL+=("$(swarmdev_trim "$cm")")
+    MAP_CLAUDE_EFFORT+=("$(swarmdev_trim "$ce")")
     MAP_CLAUDE_TOOLS+=("$(swarmdev_trim "$ct")")
+    MAP_CLAUDE_EXTRA+=("$(swarmdev_trim "$cx")")
     MAP_CODEX_NAME+=("$(swarmdev_trim "$xn")")
     MAP_CODEX_MODEL+=("$(swarmdev_trim "$xm")")
     MAP_CODEX_EFFORT+=("$(swarmdev_trim "$xe")")
@@ -125,7 +128,7 @@ swarmdev_skills_dir() {
 swarmdev_reload_hint() {
   case "$1" in
     copilot) printf 'Reload the VS Code window so Copilot picks up the new agents and skills.' ;;
-    claude)  printf 'Restart Claude Code if ~/.claude/agents did not exist before this session.' ;;
+    claude)  printf 'Use it: type /swarmdev <request> in Claude Code, or start with: claude --agent orchestrator. Restart any open session first.' ;;
     codex)   printf 'Restart Codex so it picks up the new custom agents and skills.' ;;
   esac
 }
@@ -204,8 +207,46 @@ swarmdev_sel_index() {
   return 1
 }
 
+# swarmdev_is_interactive <requested: 1 | 0 | empty>
+# With no explicit choice, ask only when a person is at the terminal.
+swarmdev_is_interactive() {
+  case "$1" in
+    1) return 0 ;;
+    0) return 1 ;;
+    *) [[ -t 0 ]] ;;
+  esac
+}
+
+# Asks which tools to install for; echoes a comma-separated target list.
+swarmdev_select_targets() {
+  local ans word out detected=""
+  if [[ -d "$HOME/.copilot" ]]; then detected="copilot"; fi
+  if [[ -d "$HOME/.claude" ]]; then detected="${detected:+$detected,}claude"; fi
+  if [[ -d "$HOME/.codex" ]]; then detected="${detected:+$detected,}codex"; fi
+  detected="${detected:-copilot}"
+  printf '\n\033[36m==> Which tool are you installing for?\033[0m\n' >&2
+  printf '    1) copilot\n    2) claude\n    3) codex\n    4) all\n' >&2
+  while true; do
+    ans="$(swarmdev_prompt "  Number or name, comma-separated for several [$detected]: ")"
+    ans="${ans// /}"
+    if [[ -z "$ans" ]]; then ans="$detected"; fi
+    out=""
+    for word in ${ans//,/ }; do
+      case "$word" in
+        1|copilot) out="${out:+$out,}copilot" ;;
+        2|claude)  out="${out:+$out,}claude" ;;
+        3|codex)   out="${out:+$out,}codex" ;;
+        4|all)     out="${out:+$out,}all" ;;
+        *)         out=""; break ;;
+      esac
+    done
+    if [[ -n "$out" ]]; then printf '%s' "$out"; return 0; fi
+    printf '\033[33m  Enter 1-4, or copilot, claude, codex, all.\033[0m\n' >&2
+  done
+}
+
 # Prompt on stderr so the answer can be captured from stdout; reads stdin, which
-# makes the picker scriptable (echo "2\n1\n..." | install.sh --interactive).
+# makes the picker scriptable (printf '2\n1\n...' | install.sh --interactive).
 swarmdev_prompt() {
   local prompt="$1" answer=""
   printf '%s' "$prompt" >&2
@@ -216,7 +257,7 @@ swarmdev_prompt() {
 # swarmdev_select_models <target>
 # Prompts once per agent and fills SEL_AGENT / SEL_MODEL / SEL_EXTRA.
 swarmdev_select_models() {
-  local target="$1" i j k n m count def ans agent tier cur mark
+  local target="$1" i j k n m count def ans agent tier cur cur_effort mark label custom effort
   local ci=()
   SEL_AGENT=(); SEL_MODEL=(); SEL_EXTRA=()
 
@@ -241,16 +282,16 @@ swarmdev_select_models() {
     tier="${MAP_TIER[$j]}"
 
     case "$target" in
-      claude) cur="${MAP_CLAUDE_MODEL[$j]}" ;;
-      codex)  cur="${MAP_CODEX_MODEL[$j]}" ;;
-      *)      cur="${FOUND_MODEL[$(swarmdev_found_index "$agent")]}" ;;
+      claude) cur="${MAP_CLAUDE_MODEL[$j]}"; cur_effort="${MAP_CLAUDE_EFFORT[$j]}" ;;
+      codex)  cur="${MAP_CODEX_MODEL[$j]}"; cur_effort="${MAP_CODEX_EFFORT[$j]}" ;;
+      *)      cur_effort=""; cur="${FOUND_MODEL[$(swarmdev_found_index "$agent")]}" ;;
     esac
 
     def=0
     for (( i=0; i<count; i++ )); do
       k="${ci[$i]}"
       if [[ "${CAT_MODEL[$k]}" != "$cur" ]]; then continue; fi
-      if [[ "$target" == "codex" && -n "${MAP_CODEX_EFFORT[$j]}" && "${CAT_EXTRA[$k]}" != "${MAP_CODEX_EFFORT[$j]}" ]]; then continue; fi
+      if [[ -n "$cur_effort" && "${CAT_EXTRA[$k]}" != "$cur_effort" ]]; then continue; fi
       def=$(( i + 1 ))
       break
     done
@@ -266,8 +307,11 @@ swarmdev_select_models() {
     for (( i=0; i<count; i++ )); do
       k="${ci[$i]}"
       if [[ $(( i + 1 )) -eq $def ]]; then mark=" (default)"; else mark=""; fi
-      printf '    %d) [%-6s] %s - %s%s\n' "$(( i + 1 ))" "${CAT_TIER[$k]}" "${CAT_MODEL[$k]}" "${CAT_DESC[$k]}" "$mark"
+      label="${CAT_MODEL[$k]}"
+      if [[ -n "${CAT_EXTRA[$k]}" ]]; then label="$label, ${CAT_EXTRA[$k]} effort"; fi
+      printf '    %d) [%-6s] %s - %s%s\n' "$(( i + 1 ))" "${CAT_TIER[$k]}" "$label" "${CAT_DESC[$k]}" "$mark"
     done
+    printf '    %d) other - type a model name\n' "$(( count + 1 ))"
 
     while true; do
       ans="$(swarmdev_trim "$(swarmdev_prompt "  Model for $agent [$def]: ")")"
@@ -277,7 +321,26 @@ swarmdev_select_models() {
         SEL_AGENT+=("$agent"); SEL_MODEL+=("${CAT_MODEL[$k]}"); SEL_EXTRA+=("${CAT_EXTRA[$k]}")
         break
       fi
-      printf '\033[33m  Enter a number between 1 and %d.\033[0m\n' "$count"
+      if [[ "$ans" == "$(( count + 1 ))" ]]; then
+        custom="$(swarmdev_trim "$(swarmdev_prompt "  Model name: ")")"
+        # Goes into YAML and TOML, so keep to characters model names use.
+        if [[ "$custom" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._:/@()-]*$ ]]; then
+          effort="$cur_effort"
+          if [[ "$target" != "copilot" ]]; then
+            ans="$(swarmdev_trim "$(swarmdev_prompt "  Effort (low, medium, high, xhigh, max) [${cur_effort:-default}]: ")")"
+            case "$ans" in
+              low|medium|high|xhigh|max) effort="$ans" ;;
+              "") ;;
+              *) printf '\033[33m  Unknown effort; keeping %s.\033[0m\n' "${cur_effort:-the default}" ;;
+            esac
+          fi
+          SEL_AGENT+=("$agent"); SEL_MODEL+=("$custom"); SEL_EXTRA+=("$effort")
+          break
+        fi
+        printf '\033[33m  That does not look like a model name.\033[0m\n'
+        continue
+      fi
+      printf '\033[33m  Enter a number between 1 and %d.\033[0m\n' "$(( count + 1 ))"
     done
   done
 }
@@ -296,27 +359,62 @@ swarmdev_rewrite_names() {
   printf '%s' "$text"
 }
 
-# swarmdev_render_claude <file> <index> [model-override]
+# swarmdev_source <target> <file> -> the file to take the prompt from:
+# platforms/<target>/<file> when it exists, else the canonical agent.
+swarmdev_source() {
+  local root native
+  root="$(dirname "$(dirname "$2")")"
+  native="$root/platforms/$1/$(basename "$2")"
+  if [[ -f "$native" ]]; then printf '%s' "$native"; else printf '%s' "$2"; fi
+}
+
+# swarmdev_prompt_body <target> <file> -> prompt text in the target's terms.
+# A native prompt is used as written; a canonical one gets the platform preamble
+# and has agent names rewritten.
+swarmdev_prompt_body() {
+  local target="$1" file="$2" src preamble
+  src="$(swarmdev_source "$target" "$file")"
+  if [[ "$src" != "$file" ]]; then swarmdev_body "$src"; return; fi
+  preamble="$(dirname "$(dirname "$file")")/platforms/$target/_preamble.md"
+  {
+    if [[ -f "$preamble" ]]; then tr -d '\r' < "$preamble"; printf '\n'; fi
+    swarmdev_body "$file"
+  } | swarmdev_rewrite_names "$target"
+}
+
+# swarmdev_render_claude <file> <index> [model-override] [effort-override]
+# A model override replaces the effort too, so `inherit` can carry none.
 swarmdev_render_claude() {
-  local file="$1" i="$2" model_override="${3:-}" desc body model
-  desc="$(swarmdev_fm_value "$file" description)"
+  local file="$1" i="$2" model_override="${3:-}" effort_override="${4:-}" desc model effort
+  desc="$(swarmdev_fm_value "$(swarmdev_source claude "$file")" description)"
   [[ -n "$desc" ]] || desc="'SwarmDev agent'"
   desc="$(printf '%s' "$desc" | swarmdev_rewrite_names claude)"
-  body="$(swarmdev_body "$file" | swarmdev_rewrite_names claude)"
   model="${MAP_CLAUDE_MODEL[$i]}"
-  if [[ -n "$model_override" ]]; then model="$model_override"; fi
-  printf -- '---\nname: %s\ndescription: %s\ntools: %s\nmodel: %s\n---\n\n%s\n' \
-    "${MAP_CLAUDE_NAME[$i]}" "$desc" "${MAP_CLAUDE_TOOLS[$i]}" "$model" "$body"
+  effort="${MAP_CLAUDE_EFFORT[$i]}"
+  if [[ -n "$model_override" ]]; then model="$model_override"; effort="$effort_override"; fi
+  printf -- '---\nname: %s\ndescription: %s\n' "${MAP_CLAUDE_NAME[$i]}" "$desc"
+  if [[ "${MAP_CLAUDE_TOOLS[$i]}" != "*" ]]; then printf 'tools: %s\n' "${MAP_CLAUDE_TOOLS[$i]}"; fi
+  printf 'model: %s\n' "$model"
+  if [[ -n "$effort" ]]; then printf 'effort: %s\n' "$effort"; fi
+  if [[ -n "${MAP_CLAUDE_EXTRA[$i]}" ]]; then printf '%s\n' "${MAP_CLAUDE_EXTRA[$i]}" | awk '{ gsub(/; */, "\n"); print }'; fi
+  printf -- '---\n\n%s\n' "$(swarmdev_prompt_body claude "$file")"
+}
+
+# The /swarmdev skill: the orchestrator prompt run by the main conversation, the
+# only place that can ask the user. It costs no tokens until it is typed.
+swarmdev_render_claude_skill() {
+  printf -- '---\nname: swarmdev\ndescription: Route a request through the SwarmDev agents (plan, implement, test, review, document).\nargument-hint: <request>\ndisable-model-invocation: true\n---\n\n%s\n\n## Request\n\n$ARGUMENTS\n' \
+    "$(swarmdev_prompt_body claude "$1")"
 }
 
 # swarmdev_render_codex <file> <index> [model-override] [effort-override]
 swarmdev_render_codex() {
   local file="$1" i="$2" model_override="${3:-}" effort_override="${4:-}" desc body model effort
-  desc="$(swarmdev_strip_quotes "$(swarmdev_fm_value "$file" description)")"
+  desc="$(swarmdev_strip_quotes "$(swarmdev_fm_value "$(swarmdev_source codex "$file")" description)")"
   desc="$(printf '%s' "$desc" | swarmdev_rewrite_names codex)"
   desc="${desc//\\/\\\\}"
   desc="${desc//\"/\\\"}"
-  body="$(swarmdev_body "$file" | swarmdev_rewrite_names codex)"
+  body="$(swarmdev_prompt_body codex "$file")"
   if [[ "$body" == *"'''"* ]]; then
     echo "The body of $file contains ''' which cannot be embedded in a TOML literal string." >&2
     exit 1

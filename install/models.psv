@@ -1,18 +1,17 @@
 # SwarmDev model catalog (pipe-separated; '#' lines are comments).
 #
-# Drives the interactive model picker:
-#   ./install/install.ps1 -Interactive
-#   ./install/install.sh  --interactive
+# The installer lists these when it asks which model each agent should use.
 #
 # Models are platform specific - a Claude model cannot run on Codex and an
 # OpenAI model cannot run on Claude Code - so every row is scoped to one target.
-# Trim this file down to the models your account actually has access to.
+# Trim this file down to the models your account actually has access to. The
+# installer also accepts a model name you type in yourself.
 #
 # Columns:
 #   target       copilot | claude | codex
 #   tier         low | medium | high | auto
 #   model        value written into the generated agent definition
-#   extra        codex only: model_reasoning_effort paired with the model
+#   extra        claude: effort; codex: model_reasoning_effort (may be empty)
 #   description  one-line hint shown next to the model in the picker
 #
 # Tier guide:
@@ -22,17 +21,26 @@
 #   auto    let the platform decide per request
 #
 # target|tier|model|extra|description
-copilot|low|Claude Haiku 4.5 (copilot)||Fastest and cheapest; routing, search and test runs
-copilot|low|mai-code-2-flash||Fast, cheap routing model; orchestrator default
-copilot|medium|GPT-5.3-Codex (copilot)||Balanced coding model; good default for writing and editing code
-copilot|medium|GPT-5.6 Luna (copilot)||Balanced general model; good for reading and explaining code
-copilot|high|GPT-5.6 Terra (copilot)||Deepest reasoning; best for planning and architecture work
+copilot|low|MAI Code 2 (copilot)||Fast routing model; orchestrator default
+copilot|low|mai-code-1.1-flash||Fastest and cheapest; search and test runs
+copilot|low|mai-code-2-flash||Fast, cheap routing model
+copilot|low|Claude Haiku 4.5 (copilot)||Fast and cheap; routing, search and test runs
+copilot|medium|GPT-6.1 Terra (copilot)||Balanced coding model; implementer default
+copilot|medium|GPT-5.3-Codex (copilot)||Balanced coding model; writing and editing code
+copilot|medium|GPT-5.6 Luna (copilot)||Balanced general model; reading and explaining code
 copilot|medium|hydrafusion||Fusion at standard effort
-copilot|high|hydrafusion-high||Fusion at high effort; Planner default
-claude|low|haiku||Fastest and cheapest Claude tier; routing, lookups and test runs
-claude|medium|sonnet||Balanced Claude tier; the default for implementation work
-claude|high|opus||Strongest Claude reasoning; planning, design and tricky refactors
-claude|auto|inherit||Reuse whatever model the main Claude Code session is running
-codex|low|gpt-5.6-terra|low|Lightweight Codex model at low reasoning effort; fast and cheap
-codex|medium|gpt-5.6|medium|Full Codex model at medium reasoning effort; balanced default
-codex|high|gpt-5.6|high|Full Codex model at high reasoning effort; planning and design
+copilot|high|GPT-6.1 Sol (copilot)||Deep reasoning; planner default
+copilot|high|GPT-5.6 Terra (copilot)||Deep reasoning; planning and architecture work
+copilot|high|hydrafusion-high||Fusion at high effort
+copilot|auto|Auto (copilot)||Let Copilot choose per request
+claude|low|haiku|low|Fastest and cheapest; test runs and simple lookups
+claude|low|haiku|medium|Cheap, a little more careful; routing and code search
+claude|medium|sonnet|medium|Balanced; day to day implementation
+claude|medium|sonnet|high|Sonnet that checks more edge cases
+claude|high|opus|medium|Strong reasoning, still quick; planning
+claude|high|opus|high|Strong reasoning, slower; review and tricky refactors
+claude|high|fable|medium|Most capable and most expensive
+claude|auto|inherit||Same model and effort as your session
+codex|low|gpt-5.6-terra|low|Lightweight model at low effort; fast and cheap
+codex|medium|gpt-5.6|medium|Full model at medium effort; balanced default
+codex|high|gpt-5.6|high|Full model at high effort; design and review

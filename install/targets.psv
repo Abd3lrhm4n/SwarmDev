@@ -1,9 +1,9 @@
 # SwarmDev per-platform agent mapping (pipe-separated; '#' lines are comments).
 #
 # Agents are authored once as VS Code Copilot *.agent.md files under ./agents.
-# The install scripts translate them into each platform's native format using
-# the values below. Edit this file to retune models, tools, or sandboxes, or run
-# the installer with -Interactive / --interactive to pick a model per agent.
+# platforms/<target>/<file>.agent.md, when it exists, replaces an agent's prompt
+# on that target; platforms/<target>/_preamble.md is put in front of the rest.
+# The install scripts add each platform's frontmatter using the values below.
 #
 # Columns:
 #   agent          frontmatter `name` of the source .agent.md file
@@ -12,23 +12,26 @@
 #                  medium = balanced implementation and documentation work
 #                  high   = deep reasoning for planning, design and review
 #   claude_name    Claude Code subagent name (lowercase + hyphens)
-#   claude_model   sonnet | opus | haiku | inherit | full model id
-#   claude_tools   comma-separated Claude Code tool names ('Agent' = can delegate)
+#   claude_model   sonnet | opus | haiku | fable | inherit | full model id
+#   claude_effort  low | medium | high | xhigh | max; empty = follow the session
+#   claude_tools   comma-separated Claude Code tool names; '*' = inherit every tool.
+#                  'Agent' = can delegate. 'Skill' is needed to load skills.
+#                  AskUserQuestion only works when the agent is the main session.
+#   claude_extra   more Claude frontmatter, '; ' separated (skills, omitClaudeMd, color)
 #   codex_name     Codex custom agent name (snake_case)
 #   codex_model    Codex model id
 #   codex_effort   model_reasoning_effort: low | medium | high | xhigh | max
 #   codex_sandbox  sandbox_mode: read-only | workspace-write | danger-full-access
 #
-# The model columns are the defaults. They already follow the tier column, and
-# the interactive picker preselects them. The models that are valid for each
-# platform are listed in install/models.psv.
+# The model and effort columns are the defaults the installer preselects when it
+# asks for each agent's model. The choices come from install/models.psv.
 #
-# agent|tier|claude_name|claude_model|claude_tools|codex_name|codex_model|codex_effort|codex_sandbox
-orchestrator|low|orchestrator|haiku|Agent|orchestrator|gpt-5.6-terra|low|read-only
-Averroes|low|averroes|haiku|Read, Grep, Glob, Bash, WebFetch, WebSearch, TodoWrite|averroes|gpt-5.6-terra|low|read-only
-planner|high|planner|opus|Read, Grep, Glob, Agent, TodoWrite|planner|gpt-5.6|high|read-only
-implementer|medium|implementer|sonnet|Read, Write, Edit, Bash, Grep, Glob, Agent, WebFetch, TodoWrite|implementer|gpt-5.6|medium|workspace-write
-unit-test-runner|low|unit-test-runner|haiku|Read, Grep, Glob, Bash|unit_test_runner|gpt-5.6-terra|low|workspace-write
-Feature Documentation|medium|feature-documentation|sonnet|Read, Grep, Glob, Agent, WebFetch|feature_documentation|gpt-5.6|medium|read-only
-PR Reviewer|high|pr-reviewer|opus|Read, Grep, Glob, Bash, WebFetch, TodoWrite|pr_reviewer|gpt-5.6|high|workspace-write
-ticket-groomer|high|ticket-groomer|opus|Read, Write, Edit, Bash, Grep, Glob, WebFetch, WebSearch|ticket_groomer|gpt-5.6|high|workspace-write
+# agent|tier|claude_name|claude_model|claude_effort|claude_tools|claude_extra|codex_name|codex_model|codex_effort|codex_sandbox
+orchestrator|low|orchestrator|haiku|medium|Agent(averroes, planner, implementer, unit-test-runner, pr-reviewer, feature-documentation, ticket-groomer), SendMessage, AskUserQuestion, ToolSearch, Read|color: purple|orchestrator|gpt-5.6-terra|low|read-only
+Averroes|low|averroes|haiku|medium|Read, Grep, Glob, Bash, Skill, WebFetch, WebSearch|omitClaudeMd: true; color: cyan|averroes|gpt-5.6-terra|low|read-only
+planner|high|planner|opus|medium|Read, Grep, Glob, Write, Agent, WebFetch, mcp__jira-mcp__*, mcp__atlassian__*, mcp__claude_ai_Atlassian__*|color: blue|planner|gpt-5.6|medium|read-only
+implementer|medium|implementer|sonnet|medium|Read, Write, Edit, Bash, Grep, Glob, Skill, Agent, WebFetch, mcp__playwright__*|color: green|implementer|gpt-5.6|medium|workspace-write
+unit-test-runner|low|unit-test-runner|haiku|low|Read, Grep, Glob, Bash|color: yellow|unit_test_runner|gpt-5.6-terra|low|workspace-write
+Feature Documentation|medium|feature-documentation|sonnet|medium|Read, Grep, Glob, Skill, Agent, WebFetch|skills: [feature-discovery, architecture-analysis, diagram-generator, api-documentation, confluence-formatter]; color: pink|feature_documentation|gpt-5.6|medium|read-only
+PR Reviewer|high|pr-reviewer|opus|high|Read, Grep, Glob, Bash, Skill, WebFetch, AskUserQuestion, mcp__jira-mcp__*, mcp__atlassian__*, mcp__claude_ai_Atlassian__*|skills: [bitbucket-pr, pr-review-rules]; color: orange|pr_reviewer|gpt-5.6|high|workspace-write
+ticket-groomer|high|ticket-groomer|opus|medium|*|skills: [grooming-report, project-knowledge-memory]; color: red|ticket_groomer|gpt-5.6|high|workspace-write

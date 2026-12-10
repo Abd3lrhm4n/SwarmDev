@@ -68,6 +68,13 @@ foreach ($file in Get-ChildItem (Join-Path $repoRoot 'agents') -Filter '*.agent.
     $results += Measure-PromptFile -File $file -Kind 'agent' -Budget $budget
 }
 
+# Prompts written for one platform, reported as e.g. claude/planner.
+foreach ($file in Get-ChildItem (Join-Path $repoRoot 'platforms') -Filter '*.md' -File -Recurse) {
+    $result = Measure-PromptFile -File $file -Kind 'native' -Budget $budgets.DefaultNative
+    $result.Name = "$($file.Directory.Name)/$($result.Name)"
+    $results += $result
+}
+
 foreach ($file in Get-ChildItem (Join-Path $repoRoot 'skills') -Filter 'SKILL.md' -File -Recurse) {
     $results += Measure-PromptFile -File $file -Kind 'skill' -Budget $budgets.DefaultSkill
 }
