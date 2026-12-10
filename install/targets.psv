@@ -1,0 +1,34 @@
+# SwarmDev per-platform agent mapping (pipe-separated; '#' lines are comments).
+#
+# Agents are authored once as VS Code Copilot *.agent.md files under ./agents.
+# The install scripts translate them into each platform's native format using
+# the values below. Edit this file to retune models, tools, or sandboxes, or run
+# the installer with -Interactive / --interactive to pick a model per agent.
+#
+# Columns:
+#   agent          frontmatter `name` of the source .agent.md file
+#   tier           recommended model tier: low | medium | high
+#                  low    = mechanical, high-volume work (routing, tests, lookups)
+#                  medium = balanced implementation and documentation work
+#                  high   = deep reasoning for planning, design and review
+#   claude_name    Claude Code subagent name (lowercase + hyphens)
+#   claude_model   sonnet | opus | haiku | inherit | full model id
+#   claude_tools   comma-separated Claude Code tool names ('Agent' = can delegate)
+#   codex_name     Codex custom agent name (snake_case)
+#   codex_model    Codex model id
+#   codex_effort   model_reasoning_effort: low | medium | high | xhigh | max
+#   codex_sandbox  sandbox_mode: read-only | workspace-write | danger-full-access
+#
+# The model columns are the defaults. They already follow the tier column, and
+# the interactive picker preselects them. The models that are valid for each
+# platform are listed in install/models.psv.
+#
+# agent|tier|claude_name|claude_model|claude_tools|codex_name|codex_model|codex_effort|codex_sandbox
+orchestrator|low|orchestrator|haiku|Agent|orchestrator|gpt-5.6-terra|low|read-only
+Averroes|low|averroes|haiku|Read, Grep, Glob, Bash, WebFetch, WebSearch, TodoWrite|averroes|gpt-5.6-terra|low|read-only
+planner|high|planner|opus|Read, Grep, Glob, Agent, TodoWrite|planner|gpt-5.6|high|read-only
+implementer|medium|implementer|sonnet|Read, Write, Edit, Bash, Grep, Glob, Agent, WebFetch, TodoWrite|implementer|gpt-5.6|medium|workspace-write
+unit-test-runner|low|unit-test-runner|haiku|Read, Grep, Glob, Bash|unit_test_runner|gpt-5.6-terra|low|workspace-write
+Feature Documentation|medium|feature-documentation|sonnet|Read, Grep, Glob, Agent, WebFetch|feature_documentation|gpt-5.6|medium|read-only
+PR Reviewer|high|pr-reviewer|opus|Read, Grep, Glob, Bash, WebFetch, TodoWrite|pr_reviewer|gpt-5.6|high|workspace-write
+ticket-groomer|high|ticket-groomer|opus|Read, Write, Edit, Bash, Grep, Glob, WebFetch, WebSearch|ticket_groomer|gpt-5.6|high|workspace-write

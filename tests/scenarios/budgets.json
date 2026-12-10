@@ -1,0 +1,75 @@
+{
+  "$comment": [
+    "Cost budgets for canonical scenarios. These are not unit tests - they score a",
+    "real session after it has run, because slicing and delegation are model",
+    "judgement and cannot be asserted statically.",
+    "",
+    "Usage:",
+    "  1. Start a fresh chat and give the orchestrator the scenario prompt verbatim.",
+    "  2. ./tools/Measure-Session.ps1 -Latest -BudgetFile tests/scenarios/budgets.json -BudgetId <id>",
+    "",
+    "Omit a limit to leave it unchecked. Numbers come from measured runs, set with",
+    "headroom so they catch regressions rather than noise."
+  ],
+  "scenarios": [
+    {
+      "id": "add-tests-one-file",
+      "description": "Add a handful of unit tests for one method in one existing test file.",
+      "prompt": "I want to make unit tests for <Method> in <File>",
+      "notes": "Baseline before the slicing floor: 3 implementer calls, 3 runner calls, 1.61M input tokens, 33.5 min. One slice should land well under half of that.",
+      "maxRequestMinutes": 12,
+      "maxInputTokens": 600000,
+      "maxLlmRequests": 30,
+      "maxToolCalls": 60,
+      "maxSubagents": 4,
+      "maxImplementerCalls": 1,
+      "maxTestRunnerCalls": 1,
+      "maxHookRuns": 120
+    },
+    {
+      "id": "explain-symbol",
+      "description": "Read-only explanation of one symbol. Should route to Averroes and stop.",
+      "prompt": "explain <Symbol>",
+      "maxRequestMinutes": 4,
+      "maxInputTokens": 250000,
+      "maxLlmRequests": 12,
+      "maxSubagents": 1,
+      "maxImplementerCalls": 0,
+      "maxTestRunnerCalls": 0
+    },
+    {
+      "id": "fast-path-edit",
+      "description": "A one-line local change that names its own target. Should skip the planner.",
+      "prompt": "fix the typo in <File>",
+      "maxRequestMinutes": 5,
+      "maxInputTokens": 250000,
+      "maxLlmRequests": 15,
+      "maxSubagents": 2,
+      "maxImplementerCalls": 1,
+      "maxTestRunnerCalls": 0
+    },
+    {
+      "id": "pattern-feature",
+      "description": "An endpoint or feature that mirrors an existing implementation the prompt names. Should take direct mode.",
+      "prompt": "add <Endpoint> to <Controller> like <ExistingEndpoint> on branch <Branch>, with unit tests",
+      "notes": "Baseline through the full chain (LLM07, ~10 files): 81 min, 513 tool calls, 31 subagents, 9 implementer calls, 4 runner calls, endpoint slice never reached.",
+      "maxRequestMinutes": 25,
+      "maxToolCalls": 150,
+      "maxSubagents": 2,
+      "maxImplementerCalls": 1,
+      "maxTestRunnerCalls": 0
+    },
+    {
+      "id": "multi-file-feature",
+      "description": "A change that genuinely spans files, where slicing should earn its keep.",
+      "prompt": "add <Feature> to <Module>",
+      "maxRequestMinutes": 30,
+      "maxInputTokens": 1800000,
+      "maxLlmRequests": 80,
+      "maxSubagents": 10,
+      "maxImplementerCalls": 5,
+      "maxTestRunnerCalls": 3,
+      "maxHookRuns": 250
+    }
+  ]
+}

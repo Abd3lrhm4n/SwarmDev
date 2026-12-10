@@ -1,0 +1,15 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.swp
+
+# Archives / build artifacts
+*.zip
+*.log
+
+# Test output
+tests/results.xml
+
+# Rust build output
+hooks/scan-ledger/target/

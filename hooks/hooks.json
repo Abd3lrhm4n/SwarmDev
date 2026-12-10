@@ -1,0 +1,17 @@
+{
+  "description": "SwarmDev hooks. Blocks an agent from re-reading a file region it has already read this session, unless the file changed. PreToolUse only: the binary both decides and records. VS Code does not honor the matcher field and fires every registered hook on every tool call, so the hook is a native Rust binary (milliseconds to start) and a second PostToolUse registration would double its runs without adding signal.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${HOME}/.copilot/hooks/scan-ledger\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

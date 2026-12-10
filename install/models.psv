@@ -1,0 +1,38 @@
+# SwarmDev model catalog (pipe-separated; '#' lines are comments).
+#
+# Drives the interactive model picker:
+#   ./install/install.ps1 -Interactive
+#   ./install/install.sh  --interactive
+#
+# Models are platform specific - a Claude model cannot run on Codex and an
+# OpenAI model cannot run on Claude Code - so every row is scoped to one target.
+# Trim this file down to the models your account actually has access to.
+#
+# Columns:
+#   target       copilot | claude | codex
+#   tier         low | medium | high | auto
+#   model        value written into the generated agent definition
+#   extra        codex only: model_reasoning_effort paired with the model
+#   description  one-line hint shown next to the model in the picker
+#
+# Tier guide:
+#   low     fastest and cheapest - routing, code lookups, running tests
+#   medium  balanced - day to day implementation and documentation work
+#   high    deepest reasoning - planning, design and architecture review
+#   auto    let the platform decide per request
+#
+# target|tier|model|extra|description
+copilot|low|Claude Haiku 4.5 (copilot)||Fastest and cheapest; routing, search and test runs
+copilot|low|mai-code-2-flash||Fast, cheap routing model; orchestrator default
+copilot|medium|GPT-5.3-Codex (copilot)||Balanced coding model; good default for writing and editing code
+copilot|medium|GPT-5.6 Luna (copilot)||Balanced general model; good for reading and explaining code
+copilot|high|GPT-5.6 Terra (copilot)||Deepest reasoning; best for planning and architecture work
+copilot|medium|hydrafusion||Fusion at standard effort
+copilot|high|hydrafusion-high||Fusion at high effort; Planner default
+claude|low|haiku||Fastest and cheapest Claude tier; routing, lookups and test runs
+claude|medium|sonnet||Balanced Claude tier; the default for implementation work
+claude|high|opus||Strongest Claude reasoning; planning, design and tricky refactors
+claude|auto|inherit||Reuse whatever model the main Claude Code session is running
+codex|low|gpt-5.6-terra|low|Lightweight Codex model at low reasoning effort; fast and cheap
+codex|medium|gpt-5.6|medium|Full Codex model at medium reasoning effort; balanced default
+codex|high|gpt-5.6|high|Full Codex model at high reasoning effort; planning and design
